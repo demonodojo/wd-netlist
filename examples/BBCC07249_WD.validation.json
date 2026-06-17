@@ -1,0 +1,81 @@
+{
+  "pdf": "examples/BBCC07249_WD.pdf",
+  "page": 0,
+  "stats": {
+    "segments": 77426,
+    "words": 2544,
+    "nets": 3960,
+    "largest_net_nodes": 921,
+    "nets_single_node": 111,
+    "nets_2_5_nodes": 2932,
+    "nets_over_5_nodes": 917,
+    "labels_matched": 2071,
+    "labels_unmatched": 473
+  },
+  "inspected_net_ids": [120, 183, 231, 166, 250, 254],
+  "failures": [
+    {
+      "category": "decoration-as-wire",
+      "net_ids": [120],
+      "bbox": [66, 1330, 195, 1604],
+      "crop": "examples/BBCC07249_WD.net120.png",
+      "evidence": "Net 120 (921 nodes, only 28 labels) sits on the 'AC ROOF UNIT (RTU)' component. The crop shows the device illustration (housing outline, the 15-pin matrix grid, hex nut, 'MADE IN BRAZIL' frame) plus the X1 connector. The vast majority of the 921 nodes are the component's drawing vectors, not wiring; they are unioned into one net and then the X1 connector pins (CAN H/L, GND, +15) are fused onto that blob.",
+      "expected": "A handful of small nets, one per X1 pin (e.g. +15, CAN_H, CAN_L, GND); component illustration excluded from wiring",
+      "actual": "1 net of 921 nodes (id 120) dominated by illustration geometry"
+    },
+    {
+      "category": "decoration-as-wire",
+      "net_ids": [166],
+      "bbox": [69, 578, 195, 816],
+      "crop": "examples/BBCC07249_WD.net166.png",
+      "evidence": "Net 166 has 595 nodes but only 7 labels. The crop shows a large red 3D illustration of component KN0046143 (a junction/relay block) plus the J1 connector (pins 1,2) and a '1C' sensor symbol. The node count comes from the detailed illustration vectors, not from wiring.",
+      "expected": "Small nets for J1 pin 1 and pin 2; the KN0046143 illustration excluded",
+      "actual": "1 net of 595 nodes (id 166) dominated by illustration geometry"
+    },
+    {
+      "category": "over-merge",
+      "net_ids": [183],
+      "bbox": [738, 560, 996, 1100],
+      "crop": "examples/BBCC07249_WD.net183.png",
+      "evidence": "Net 183 (804 nodes, 69 labels) covers three physically distinct connectors A1 (HSG1W 131386-01), A2 (HSG24W 1318917-1) and A3 (HSG32W 1318747-01) plus C1/C2/C6, all joined through a dense bus where many horizontal wires cross many vertical wires. Distinct connectors with no direct wire between them end up in one net.",
+      "expected": "Dozens of distinct nets — one per signal entering A1/A2/A3 — not a single merged net across three connectors",
+      "actual": "1 net (id 183) spanning A1, A2, A3 and the C-connectors"
+    },
+    {
+      "category": "false-merge-at-crossing",
+      "net_ids": [183, 231, 250],
+      "bbox": [738, 560, 996, 1100],
+      "crop": "examples/BBCC07249_WD.net183.png",
+      "evidence": "The bus regions of nets 183, 231 and 250 are grids of crossing wires. Union-find unions every snapped shared point, so wires that merely cross (4-way crossings, no junction dot) are treated as connected. Real junction dots ARE drawn at some intersections (visible filled dots), but they are not distinguished from plain crossings.",
+      "expected": "Wires crossing without a junction dot stay electrically separate; only T-joints / dotted junctions union",
+      "actual": "Every crossing unions, collapsing independent signals into one net"
+    },
+    {
+      "category": "over-merge",
+      "net_ids": [231],
+      "bbox": [516, 957, 984, 1212],
+      "crop": "examples/BBCC07249_WD.net231.png",
+      "evidence": "Net 231 (617 nodes, 63 labels) joins multiple distinct connectors — X7, X8, X9, X22, A1 (HSG16W 1318386-01), L1 — through a dense crossing bus. These are separate physical connectors with no single shared signal.",
+      "expected": "Many distinct nets across X7/X8/X9/X22/A1/L1",
+      "actual": "1 net (id 231) spanning all of them"
+    },
+    {
+      "category": "over-merge",
+      "net_ids": [250],
+      "bbox": [398, 356, 760, 1200],
+      "crop": "examples/BBCC07249_WD.net250.png",
+      "evidence": "Net 250 (413 nodes, 19 labels, ~15% of page area) covers a vertical strip of many relays/fuses and their routing bus. Numerous independent component circuits are merged via the crossing bus.",
+      "expected": "One net per relay/fuse circuit",
+      "actual": "1 net (id 250) across the whole relay bank"
+    }
+  ],
+  "negative_controls": [
+    {
+      "net_id": 254,
+      "bbox": [634, 1108, 666, 1126],
+      "crop": "examples/BBCC07249_WD.net254.png",
+      "verdict": "correct",
+      "note": "Single RD-35,0 wire to a ring terminal (X8', Ø10mm). Isolated wires away from dense buses are reconstructed correctly."
+    }
+  ]
+}
