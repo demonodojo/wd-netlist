@@ -25,9 +25,9 @@ htmlcov/
 
 # Generated wiring-diagram artifacts
 *.pdf
-examples/*.net*.png
-examples/*.full.png
-examples/*.netlist.json
+# organized output folders next to each input PDF (intermediate / final)
+*.work/
+*.out/
 
 # OS files
 .DS_Store
@@ -37,3 +37,4 @@ Thumbs.db
 *.swp
 *.swo
 .idea/
+.claude/settings.json

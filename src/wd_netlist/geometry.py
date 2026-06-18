@@ -1,6 +1,7 @@
 """Geometric helpers: union-find, endpoint snapping and a spatial grid index."""
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 
 from .models import Point
@@ -77,6 +78,51 @@ class SpatialGrid:
             for gy in (cy - 1, cy, cy + 1):
                 for stored_pt, payload in self._buckets.get((gx, gy), ()):
                     d = dist_sq(pt, stored_pt)
+                    if d < best_d:
+                        best_d, best = d, payload
+        return best
+
+
+class SegmentGrid:
+    """Bucket line *segments* into ``cell`` sized cells for fast nearest-segment
+    queries.
+
+    A label usually sits *along a wire's body*, not at one of its endpoints, so
+    associating it to the nearest endpoint node misses most labels on long wires.
+    This index measures the true point-to-segment distance instead. Each segment
+    is registered in every cell its length passes through (sampled at ~one step
+    per ``cell``), so a nearest query only has to scan the 3x3 neighbourhood when
+    ``cell >= radius``.
+    """
+
+    def __init__(self, cell: float) -> None:
+        self.cell = cell
+        self._buckets: dict[tuple[int, int], list[tuple[Point, Point, object]]] = defaultdict(list)
+
+    def add(self, p1: Point, p2: Point, payload) -> None:
+        entry = (p1, p2, payload)
+        cell = self.cell
+        x0, y0 = p1
+        dx, dy = p2[0] - x0, p2[1] - y0
+        steps = int(math.hypot(dx, dy) // cell) + 1
+        seen: set[tuple[int, int]] = set()
+        for k in range(steps + 1):
+            t = k / steps
+            key = (int((x0 + dx * t) // cell), int((y0 + dy * t) // cell))
+            if key not in seen:
+                seen.add(key)
+                self._buckets[key].append(entry)
+
+    def nearest_within(self, pt: Point, radius: float):
+        """Return the payload of the closest stored segment within ``radius`` (or None)."""
+        cx, cy = int(pt[0] // self.cell), int(pt[1] // self.cell)
+        radius_sq = radius * radius
+        best = None
+        best_d = radius_sq
+        for gx in (cx - 1, cx, cx + 1):
+            for gy in (cy - 1, cy, cy + 1):
+                for p1, p2, payload in self._buckets.get((gx, gy), ()):
+                    d, _ = point_segment(pt, p1, p2)
                     if d < best_d:
                         best_d, best = d, payload
         return best

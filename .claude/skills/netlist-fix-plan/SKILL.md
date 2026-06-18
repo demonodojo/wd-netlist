@@ -1,6 +1,6 @@
 ---
 name: netlist-fix-plan
-description: Turn a netlist validation failure report (from the netlist-validate skill) plus the diagram crops into a prioritized plan of code changes to the wd-netlist pipeline that would prevent those failures. Use after netlist-validate has produced a <stem>.validation.json, when you want a concrete remediation plan (it analyzes and plans — it does not apply edits).
+description: Turn a netlist validation failure report (from the netlist-validate skill) plus the diagram crops into a prioritized plan of code changes to the wd-netlist pipeline that would prevent those failures. Use after netlist-validate has produced a <stem>.out/validation.json, when you want a concrete remediation plan (it analyzes and plans — it does not apply edits).
 ---
 
 # netlist-fix-plan — failures → code-change plan
@@ -15,10 +15,10 @@ this plan should draw from.
 
 ## Inputs
 
-- `<stem>.validation.json` — the failure report from the `netlist-validate`
+- `<stem>.out/validation.json` — the failure report from the `netlist-validate`
   skill (see that skill for the schema).
-- `<stem>.net<ID>.png` crops referenced by the report (Read them — the image is
-  the ground truth for judging a proposed fix).
+- `<stem>.work/net<ID>.png` crops referenced by the report (Read them — the image
+  is the ground truth for judging a proposed fix).
 - The pipeline source:
   [src/wd_netlist/netlist.py](src/wd_netlist/netlist.py) (filter → union-find →
   group → label association),
@@ -30,7 +30,7 @@ this plan should draw from.
 ## Procedure
 
 ### 1. Load and group the failures
-Read `<stem>.validation.json`. Group `failures` by `category` and count them.
+Read `<stem>.out/validation.json`. Group `failures` by `category` and count them.
 Read the crop image for each distinct failure so the plan is grounded in what the
 diagram actually shows.
 
@@ -45,7 +45,7 @@ Use this mapping as the starting point (refine against the actual code):
 | `missing-net` / `split` | curves (`"c"`) ignored; snap_tol too small for a real gap | revisit bezier handling in `extract.py`; reconsider `snap_tol` |
 
 ### 3. Write the change plan
-Produce `<stem>.fix-plan.md` with:
+Produce `<stem>.out/fix-plan.md` with:
 - **Summary**: failure counts per category, and which root causes dominate.
 - **Prioritized changes**: ordered by (failures addressed × confidence ÷ effort).
   For each: the root cause, the concrete edit (file + function + what changes),
@@ -60,7 +60,7 @@ Produce `<stem>.fix-plan.md` with:
 
 ### 4. Report back
 Summarise the plan to the user: dominant root cause, the top 1–3 recommended
-changes, and the path to `<stem>.fix-plan.md`. Do not edit source files.
+changes, and the path to `<stem>.out/fix-plan.md`. Do not edit source files.
 
 ## Notes
 - Prefer changes that reuse what's already captured (`Segment.width`/`color`,

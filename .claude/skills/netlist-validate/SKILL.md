@@ -17,32 +17,36 @@ vision-capable agent) to judge each one, then writes the verdict to disk.
 ## Inputs / outputs
 
 - **Input**: a vector WD PDF (e.g. `examples/BBCC07249_WD.pdf`), page number.
-- **Outputs** (next to the PDF, using its stem `<stem>`):
-  - `<stem>.netlist.json` — raw tool output (includes per-net `bbox`).
-  - `<stem>.full.png` — full-page render.
-  - `<stem>.net<ID>.png` — one crop per inspected net.
-  - `<stem>.validation.json` — the failure report (schema below).
-  - `<stem>.validation.md` — human-readable summary.
+- **Output convention** (keep the input folder holding only the PDFs): for
+  `<dir>/<stem>.pdf`, write **intermediate** artifacts under `<dir>/<stem>.work/`
+  and **final** results under `<dir>/<stem>.out/`. The CLI resolves these for you
+  with the `auto` value (e.g. `--render auto`); otherwise build the paths
+  yourself (or via `wd_netlist.paths.work_path/out_path`).
+  - `<stem>.work/netlist.json` — raw tool output (includes per-net `bbox`).
+  - `<stem>.work/full.png` — full-page render.
+  - `<stem>.work/net<ID>.png` — one crop per inspected net.
+  - `<stem>.out/validation.json` — the failure report (schema below).
+  - `<stem>.out/validation.md` — human-readable summary.
 
 ## Procedure
 
 ### 1. Reconstruct the netlist (JSON)
 ```bash
-uv run wd-netlist <pdf> --page <N> --json > <stem>.netlist.json
+uv run wd-netlist <pdf> --page <N> --json > <stem>.work/netlist.json
 ```
 Each net carries `id`, `nodes`, `segments`, `representative`, `bbox`
 (`[x0,y0,x1,y1]` in PDF points), and `labels`.
 
 ### 2. Render the full page
 ```bash
-uv run wd-netlist <pdf> --page <N> --render <stem>.full.png --render-dpi 150
+uv run wd-netlist <pdf> --page <N> --render auto --render-dpi 150   # -> <stem>.work/full.png
 ```
 Use ~150 dpi for an overview; large pages get big, that's fine. Open it (Read the
 PNG) to understand the drawing's structure and the wiring conventions used
 (junction dots, harness/legend, connector symbols).
 
 ### 3. Pick suspicious nets
-From `<stem>.netlist.json`, flag nets that show **over-merge signatures**:
+From `<stem>.work/netlist.json`, flag nets that show **over-merge signatures**:
 - unusually high `nodes` (e.g. the top few by node count, or `nodes` >> median),
 - an implausibly large or heterogeneous `labels` set (many unrelated signal
   names / several distinct connector part-numbers in one net),
@@ -56,7 +60,7 @@ Use the net's `bbox` as `--clip` (coordinates are in the same space the tool
 reports; rotation is handled internally). Add a small margin so context is
 visible. High dpi because crops are small:
 ```bash
-uv run wd-netlist <pdf> --page <N> --render <stem>.net<ID>.png \
+uv run wd-netlist <pdf> --page <N> --render <stem>.work/net<ID>.png \
     --clip "x0,y0,x1,y1" --render-dpi 400
 ```
 Read each crop image.
@@ -77,8 +81,8 @@ Be concrete: cite what in the image proves it (e.g. "two separate connectors
 X12 and X16 with no wire between them are in net 183").
 
 ### 6. Write the report
-Write `<stem>.validation.json` with this schema (the **contract** consumed by the
-`netlist-fix-plan` skill):
+Write `<stem>.out/validation.json` with this schema (the **contract** consumed by
+the `netlist-fix-plan` skill):
 ```json
 {
   "pdf": "<path>",
@@ -90,7 +94,7 @@ Write `<stem>.validation.json` with this schema (the **contract** consumed by th
       "category": "over-merge",
       "net_ids": [183],
       "bbox": [x0, y0, x1, y1],
-      "crop": "<stem>.net183.png",
+      "crop": "<stem>.work/net183.png",
       "evidence": "Image shows connectors X12 and X16 with no wire joining them, yet both sit in net 183 (804 nodes, 69 labels).",
       "expected": "At least 2 distinct nets",
       "actual": "1 net (id 183)"
@@ -98,13 +102,13 @@ Write `<stem>.validation.json` with this schema (the **contract** consumed by th
   ]
 }
 ```
-Also write `<stem>.validation.md`: a short prose summary grouped by category with
-the failure count and the worst offenders, linking each crop image.
+Also write `<stem>.out/validation.md`: a short prose summary grouped by category
+with the failure count and the worst offenders, linking each crop image.
 
 ### 7. Report back
 Summarise to the user: how many nets inspected, failures per category, and the
-top offenders. Point them at the `.validation.json`/`.md` and note they can run
-`netlist-fix-plan` on it to get a code-change plan.
+top offenders. Point them at `<stem>.out/validation.json`/`.md` and note they can
+run `netlist-fix-plan` on it to get a code-change plan.
 
 ## Notes
 - Coordinates from `--json` are unrotated page (mediabox) points; pass them

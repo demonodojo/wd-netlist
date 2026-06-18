@@ -56,23 +56,24 @@ to `wd_netlist.cli:main`.
 ## CLI
 
 ```bash
+# the high-fidelity reconstruction (junction semantics + decoration filter +
+# sub-pixel min-seg-len) is now the DEFAULT — no flags needed
 uv run wd-netlist path/to/diagram.pdf
 uv run wd-netlist path/to/diagram.pdf --json
 uv run wd-netlist path/to/diagram.pdf --max-width 1.0 --min-labels 3 --top 30
 
-# higher-fidelity reconstruction (recommended): junction semantics + decoration
-# filter; raise --min-seg-len to drop sub-pixel noise that junctions leaves split
-uv run wd-netlist path/to/diagram.pdf --junctions --decoration-density 0.012 --min-seg-len 1.0
+# restore the old naive union-everything pass (over-merges; pre-0.2 behaviour)
+uv run wd-netlist path/to/diagram.pdf --legacy
 
 # render the page or a crop to an image (for visual validation)
 uv run wd-netlist path/to/diagram.pdf --render page.png --render-dpi 150
 uv run wd-netlist path/to/diagram.pdf --render crop.png --clip "x0,y0,x1,y1" --render-dpi 400
 ```
 
-Options: `--page`, `--snap-tol`, `--label-tol`, `--min-seg-len`, `--max-width`,
-`--include-rects`, `--junctions`, `--decoration-density`, `--min-labels`, `--top`,
-`--json`, `--render`, `--render-dpi`, `--clip`. See the `netlist-algorithm`
-skill for what each one does and how to tune them. The `netlist-validate` and
+Options: `--page`, `--legacy`, `--snap-tol`, `--label-tol`, `--min-seg-len`,
+`--max-width`, `--include-rects`, `--junctions`, `--decoration-density`,
+`--min-labels`, `--top`, `--json`, `--render`, `--render-dpi`, `--clip`. See the
+`netlist-algorithm` skill for what each one does and how to tune them. The `netlist-validate` and
 `netlist-fix-plan` skills automate validating a reconstruction against the diagram
 image and planning fixes.
 
@@ -106,9 +107,25 @@ print('saved /tmp/BBCC07249_WD.pdf')"
 
 Then: `uv run wd-netlist /tmp/BBCC07249_WD.pdf --min-labels 6`.
 
-Expected ballpark on that file: ~77k segments, ~2.5k words, ~3.9k nets, ~2.1k
-labels matched. Several nets read as real connector/wire clusters (e.g.
-`TE 183025-1 | X16 | BK WH BL RD GR GY PU OR BR`).
+Expected ballpark on that file (default high-fidelity mode): ~2.5k words, ~12k
+nets, **largest net ~176 nodes** (vs 921 under `--legacy`), ~2.4k labels matched.
+Several nets read as real connector/wire clusters. A second reference WD,
+`ZW0000233.pdf`, is also in `examples/` (~1.1k words, largest net ~98 nodes).
+
+## Output layout
+
+Keep the input folder holding **only the source PDFs**. For `<dir>/<stem>.pdf`,
+artifacts are organized into two sibling folders named after it:
+
+- `<dir>/<stem>.work/` — **intermediate** files (raw `netlist.json`, full-page
+  render, per-net crops, `scene.json`, regen images).
+- `<dir>/<stem>.out/` — **final** results (normalized `netlist-normalized.json`,
+  `validation.json`/`.md`, `fix-plan.md`, the `vision/` bundle).
+
+The CLI resolves these with the `auto` value: `--export auto`, `--vision-bundle
+auto`, `--dump-scene auto`, `--render auto` (and `--regen-scene auto`). In code,
+use `wd_netlist.paths.work_path/out_path/work_dir/out_dir`. Both folders are
+git-ignored (`*.work/`, `*.out/`).
 
 ## Conventions
 

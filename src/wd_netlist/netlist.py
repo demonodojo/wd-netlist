@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 
-from .geometry import SpatialGrid, UnionFind, point_segment, snap
+from .geometry import SegmentGrid, SpatialGrid, UnionFind, point_segment, snap
 from .models import Net, Netlist, Point, Segment, Word
 
 DEFAULT_SNAP_TOL = 1.5      # pt: endpoints closer than this are the same node
@@ -74,13 +74,10 @@ def build_netlist(
 
     nets_nodes: dict = defaultdict(set)
     nets_segcount: dict = defaultdict(int)
-    node_root: dict = {}
     for i, (sa, sb) in enumerate(snapped):
         root = uf.find(i)
         nets_nodes[root].update((sa, sb))
         nets_segcount[root] += 1
-        node_root[sa] = root
-        node_root[sb] = root
 
     root_to_net: dict = {}
     nets: list[Net] = []
@@ -98,9 +95,13 @@ def build_netlist(
         root_to_net[root] = net
         nets.append(net)
 
-    grid = SpatialGrid(cell=label_tol)
-    for node, root in node_root.items():
-        grid.add(node, root)
+    # Associate each label to the nearest *wire body* (segment), not merely the
+    # nearest endpoint node: labels routinely sit mid-segment, far from either
+    # endpoint, so node-only association drops most of them. Distance-to-segment
+    # is always <= distance-to-endpoint, so this is strictly more correct.
+    grid = SegmentGrid(cell=label_tol)
+    for i, root in enumerate(uf.find(j) for j in range(len(kept))):
+        grid.add(kept[i].p1, kept[i].p2, root)
 
     unmatched: list[str] = []
     for word in words:
