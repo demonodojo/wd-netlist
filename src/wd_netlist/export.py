@@ -228,32 +228,26 @@ def merge_split_designators(words: list[Word],
     return [merged.get(i, w) for i, w in enumerate(words) if i not in consumed]
 
 
-def build_terminal_graph(netlist: Netlist, words: list[Word],
-                         label_tol: float = 10.0,
-                         connector_max_dist: float = DEFAULT_CONNECTOR_MAX_DIST,
-                         segments: list[Segment] | None = None,
-                         snap_tol: float = 1.5,
-                         wire_tol: float = 15.0
-                         ) -> tuple[list[dict], list[dict]]:
-    """Build connector-pin terminals and the wire edges between them (roadmap #3).
+def attribute_terminals(netlist: Netlist, words: list[Word],
+                        label_tol: float = 10.0,
+                        connector_max_dist: float = DEFAULT_CONNECTOR_MAX_DIST,
+                        segments: list[Segment] | None = None,
+                        snap_tol: float = 1.5,
+                        wire_tol: float = 15.0
+                        ) -> tuple[list[dict], dict[int, str | None],
+                                   dict[int, list[tuple[int, float]]], list[Word]]:
+    """Attribute pin labels to connectors and nets.
 
-    A *terminal* is a pin attributed to a connector (the nearest connector
-    designator within ``connector_max_dist``). A terminal sits on the net whose
-    node is nearest the pin label (within ``label_tol``). A net touching two or
-    more terminals yields edges ``A.P — wire — B.Q`` annotated with the net's wire
-    colour/gauge. Needs ``words`` (with positions); the flat ``netlist`` alone has
-    lost them.
-
-    Returns ``(terminals, edges)``.
+    Returns ``(terminals, wire_by_net, net_terms, merged_words)`` where each
+    terminal is ``{connector, pin, pos, net?}``, ``wire_by_net`` maps net id to
+    wire colour/gauge, and ``net_terms`` maps net id to ``(terminal_idx, dist)``
+    pairs (used to pick one pin per connector).
     """
-    # Fuse split designators ("CN" + "8" -> "CN8") so they are attributed as
-    # connectors and their number is not mistaken for a pin.
     words = merge_split_designators(words)
     connectors = [(w.text, w.center) for w in words
                   if classify_label(w.text) == "connector"]
     pins = [(w.text, w.center) for w in words if classify_label(w.text) == "pin"]
 
-    # attribute each pin to the nearest connector designator
     terminals: list[dict] = []
     for ptext, ppos in pins:
         best, best_d = None, connector_max_dist * connector_max_dist
@@ -264,8 +258,6 @@ def build_terminal_graph(netlist: Netlist, words: list[Word],
         terminals.append({"connector": best, "pin": ptext,
                           "pos": [round(ppos[0], 2), round(ppos[1], 2)]})
 
-    # attribute each terminal to the net whose node is nearest the pin label,
-    # recording that distance (used to pick one pin per connector below)
     grid = SpatialGrid(cell=label_tol)
     for net in netlist.nets:
         for node in net.nodes:
@@ -284,6 +276,34 @@ def build_terminal_graph(netlist: Netlist, words: list[Word],
     wire_words = [(w.text, w.center) for w in words
                   if classify_label(w.text) == "wire"]
     wire_by_net = _wire_by_net(netlist, segments, wire_words, snap_tol, wire_tol)
+    return terminals, wire_by_net, dict(net_terms), words
+
+
+def build_terminal_graph(netlist: Netlist, words: list[Word],
+                         label_tol: float = 10.0,
+                         connector_max_dist: float = DEFAULT_CONNECTOR_MAX_DIST,
+                         segments: list[Segment] | None = None,
+                         snap_tol: float = 1.5,
+                         wire_tol: float = 15.0
+                         ) -> tuple[list[dict], list[dict]]:
+    """Build connector-pin terminals and the wire edges between them (roadmap #3).
+
+    A *terminal* is a pin attributed to a connector (the nearest connector
+    designator within ``connector_max_dist``). A terminal sits on the net whose
+    node is nearest the pin label (within ``label_tol``). A net touching two or
+    more terminals yields edges ``A.P — wire — B.Q`` annotated with the net's wire
+    colour/gauge. Needs ``words`` (with positions); the flat ``netlist`` alone has
+    lost them.
+
+    Returns ``(terminals, edges)``.
+    """
+    terminals, wire_by_net, net_terms, words = attribute_terminals(
+        netlist, words, label_tol=label_tol,
+        connector_max_dist=connector_max_dist,
+        segments=segments, snap_tol=snap_tol, wire_tol=wire_tol)
+    net_by_id = {n.id: n for n in netlist.nets}
+    wire_words = [(w.text, w.center) for w in words
+                  if classify_label(w.text) == "wire"]
 
     # A net is one connection joining a *set* of terminals (a hyperedge); emitting
     # all pairwise edges would explode as n² and misrepresent a multi-pin net.

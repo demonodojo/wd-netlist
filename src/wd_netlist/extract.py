@@ -471,6 +471,111 @@ def render_page(pdf_path: str, page_number: int = 0, out_path: str = "page.png",
         doc.close()
 
 
+def render_subgraph(positions: dict[str, tuple[float, float]],
+                    sub_std,
+                    out_path: str,
+                    hop_by_ref: dict[str, int] | None = None,
+                    start_ref: str | None = None,
+                    dpi: float = 150.0,
+                    margin: float = 30.0) -> tuple[int, int]:
+    """Render a component neighborhood subgraph to a PNG image.
+
+    ``positions`` maps component refs to PDF-point coordinates (typically from
+    :func:`wd_netlist.subgraph.layout_positions`).  ``sub_std`` is a filtered
+    :class:`StandardNetlist`.  Nodes are drawn at those positions; edges follow
+    the nets between components.  Returns ``(width, height)`` in pixels.
+    """
+    import fitz  # imported lazily so importing the package never requires PyMuPDF
+
+    if not positions:
+        doc = fitz.open()
+        page = doc.new_page(width=200, height=200)
+        mat = fitz.Matrix(dpi / 72.0, dpi / 72.0)
+        pix = page.get_pixmap(matrix=mat, alpha=False)
+        pix.save(out_path)
+        doc.close()
+        return pix.width, pix.height
+
+    xs = [p[0] for p in positions.values()]
+    ys = [p[1] for p in positions.values()]
+    x0, y0 = min(xs) - margin, min(ys) - margin
+    x1, y1 = max(xs) + margin, max(ys) + margin
+    page_w = max(x1 - x0, 50.0)
+    page_h = max(y1 - y0, 50.0)
+
+    def to_page(x: float, y: float) -> tuple[float, float]:
+        return x - x0, y - y0
+
+    doc = fitz.open()
+    page = doc.new_page(width=page_w, height=page_h)
+
+    comp_by_ref = sub_std.component_by_ref()
+    seen_edges: set[tuple[str, str, int]] = set()
+    for net in sub_std.nets:
+        refs = list(dict.fromkeys(c for c, _ in net.terminals))
+        if len(refs) < 2:
+            continue
+        parts = []
+        if net.wire:
+            parts.append(net.wire)
+        if net.signal:
+            parts.append(net.signal)
+        elif net.name:
+            parts.append(net.name)
+        elabel = " / ".join(parts) if parts else f"net{net.id}"
+        for i, a in enumerate(refs):
+            if a not in positions:
+                continue
+            for b in refs[i + 1:]:
+                if b not in positions:
+                    continue
+                key = (min(a, b), max(a, b), net.id)
+                if key in seen_edges:
+                    continue
+                seen_edges.add(key)
+                ax, ay = to_page(*positions[a])
+                bx, by = to_page(*positions[b])
+                page.draw_line((ax, ay), (bx, by), color=(0.2, 0.2, 0.2), width=1.0)
+                mx, my = (ax + bx) / 2, (ay + by) / 2
+                page.insert_text((mx, my - 2), elabel, fontsize=6, color=(0.3, 0.3, 0.3))
+
+    for ref, (x, y) in positions.items():
+        px, py = to_page(x, y)
+        comp = comp_by_ref.get(ref)
+        kind = comp.kind if comp else "connector"
+        if hop_by_ref is not None:
+            if start_ref and ref == start_ref:
+                fill = (0.68, 0.85, 0.95)
+            elif hop_by_ref.get(ref, 99) == 0:
+                fill = (0.68, 0.85, 0.95)
+            elif hop_by_ref.get(ref) == 1:
+                fill = (1.0, 1.0, 0.7)
+            else:
+                fill = (0.95, 0.95, 0.95)
+        else:
+            fill = (0.9, 0.9, 0.9)
+
+        half = 14.0
+        if kind == "relay":
+            pts = [(px, py - half), (px + half, py), (px, py + half), (px - half, py)]
+            page.draw_polyline(pts + [pts[0]], color=(0, 0, 0), fill=fill, width=0.8)
+        elif kind == "fuse":
+            pts = [(px, py - half), (px + half, py + half), (px - half, py + half)]
+            page.draw_polyline(pts + [pts[0]], color=(0, 0, 0), fill=fill, width=0.8)
+        elif kind == "pseudo":
+            page.draw_circle((px, py), half, color=(0, 0, 0), fill=fill, width=0.8)
+        else:
+            page.draw_rect(fitz.Rect(px - half, py - half, px + half, py + half),
+                           color=(0, 0, 0), fill=fill, width=0.8)
+        page.insert_text((px - half + 2, py + 3), ref, fontsize=7, color=(0, 0, 0))
+
+    mat = fitz.Matrix(dpi / 72.0, dpi / 72.0)
+    pix = page.get_pixmap(matrix=mat, alpha=False)
+    pix.save(out_path)
+    doc.close()
+    return pix.width, pix.height
+
+
 def _extract_segments(page, include_rects: bool) -> list[Segment]:
     segments: list[Segment] = []
     for drawing in page.get_drawings():

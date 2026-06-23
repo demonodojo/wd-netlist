@@ -37,6 +37,12 @@ CLI:
 uv run wd-netlist path/to/diagram.pdf
 uv run wd-netlist path/to/diagram.pdf --json
 uv run wd-netlist path/to/diagram.pdf --max-width 1.0 --min-labels 3 --top 30
+
+# export to standard formats (wire list, SPICE, KiCad, EDIF, KBL/VEC, graphs)
+uv run wd-netlist path/to/diagram.pdf --std all --std-out auto
+
+# component neighborhood subgraph (connectors linked within N hops)
+uv run wd-netlist path/to/diagram.pdf --subgraph X16 --hops 2 --subgraph-out auto
 ```
 
 By default the CLI runs the **high-fidelity reconstruction**: junction semantics
@@ -54,6 +60,12 @@ Key options:
 - `--decoration-density` flag dense illustration nets and drop them (default 0.012)
 - `--max-width` keep only thin strokes (filter out thick outlines)
 - `--include-rects` treat rectangle edges as wires (off by default)
+- `--std` export to standard formats (`wirelist`, `graphml`, `jsongraph`, `dot`,
+  `spice`, `kicad`, `edif`, `kbl`, `vec`, or `all`); use with `--std-out auto` for
+  `<stem>.out/standard/netlist.*`
+- `--subgraph REF` export the component neighborhood around connector `REF`
+- `--hops N` max component-to-component hops for `--subgraph` (default 1)
+- `--subgraph-out PATH` output directory; `auto` → `<stem>.out/subgraph/<REF>/`
 
 Library:
 
@@ -112,6 +124,34 @@ Two things are essential for the regenerated image to match the original:
 Together these cut the reference round-trip image diff roughly in half (ZW 5.5%→2.7%,
 BBCC 11%→4.5%). The residual is mostly font substitution (PyMuPDF base-14 Helvetica
 for the embedded fonts).
+
+## Component neighborhood subgraph
+
+Given a connector/component designator (e.g. `X16`), extract every other
+component reachable within **N hops** along labeled nets (1 hop = direct
+neighbors; 2 hops = neighbors of neighbors, and so on). Writes data files plus a
+PNG graph image under `<stem>.out/subgraph/<REF>/`:
+
+```bash
+uv run wd-netlist diagram.pdf --subgraph X16 --hops 2 --subgraph-out auto
+```
+
+Outputs: `netlist.graphml`, `netlist.jsongraph.json`, `netlist.csv`,
+`netlist.dot` (Graphviz), and `<REF>.png` (component nodes at diagram positions,
+edges = cables). Library:
+
+```python
+from wd_netlist import build_netlist, extract_page, neighborhood, layout_positions
+from wd_netlist.standard import build_standard_netlist
+from wd_netlist.extract import render_subgraph
+
+segments, words = extract_page("diagram.pdf")
+netlist = build_netlist(segments, words)
+std = build_standard_netlist(netlist, words, segments=segments)
+sub, hop_dist = neighborhood(std, "X16", hops=2)
+render_subgraph(layout_positions(sub), sub, "x16-neighborhood.png",
+                hop_by_ref=hop_dist, start_ref="X16")
+```
 
 ## Roadmap
 

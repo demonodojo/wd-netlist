@@ -38,6 +38,9 @@ wd-netlist/
 │   ├── geometry.py           # UnionFind, snap(), SpatialGrid
 │   ├── extract.py            # PDF -> segments + words (PyMuPDF / fitz)
 │   ├── netlist.py            # union-find grouping + label association
+│   ├── export.py             # normalized JSON export + terminal graph
+│   ├── standard.py           # IR + standard-format serializers
+│   ├── subgraph.py           # component neighborhood BFS + DOT layout
 │   └── cli.py                # argparse CLI (text / JSON output)
 └── tests/test_netlist.py     # synthetic-geometry unit tests (no PDF, no network)
 ```
@@ -68,11 +71,19 @@ uv run wd-netlist path/to/diagram.pdf --legacy
 # render the page or a crop to an image (for visual validation)
 uv run wd-netlist path/to/diagram.pdf --render page.png --render-dpi 150
 uv run wd-netlist path/to/diagram.pdf --render crop.png --clip "x0,y0,x1,y1" --render-dpi 400
+
+# export to standard interchange formats (all labeled nets)
+uv run wd-netlist path/to/diagram.pdf --std all --std-out auto
+uv run wd-netlist path/to/diagram.pdf --std wirelist,spice,kicad --std-out auto
+
+# component neighborhood subgraph (connectors within N hops)
+uv run wd-netlist path/to/diagram.pdf --subgraph X16 --hops 2 --subgraph-out auto
 ```
 
 Options: `--page`, `--legacy`, `--snap-tol`, `--label-tol`, `--min-seg-len`,
 `--max-width`, `--include-rects`, `--junctions`, `--decoration-density`,
-`--min-labels`, `--top`, `--json`, `--render`, `--render-dpi`, `--clip`. See the
+`--min-labels`, `--top`, `--json`, `--render`, `--render-dpi`, `--clip`,
+`--std`, `--std-out`, `--subgraph`, `--hops`, `--subgraph-out`. See the
 `netlist-algorithm` skill for what each one does and how to tune them. The `netlist-validate` and
 `netlist-fix-plan` skills automate validating a reconstruction against the diagram
 image and planning fixes.
@@ -120,12 +131,59 @@ artifacts are organized into two sibling folders named after it:
 - `<dir>/<stem>.work/` — **intermediate** files (raw `netlist.json`, full-page
   render, per-net crops, `scene.json`, regen images).
 - `<dir>/<stem>.out/` — **final** results (normalized `netlist-normalized.json`,
-  `validation.json`/`.md`, `fix-plan.md`, the `vision/` bundle).
+  `validation.json`/`.md`, `fix-plan.md`, the `vision/` bundle, `standard/` exports,
+  `subgraph/<REF>/` neighborhood graphs).
 
 The CLI resolves these with the `auto` value: `--export auto`, `--vision-bundle
-auto`, `--dump-scene auto`, `--render auto` (and `--regen-scene auto`). In code,
+auto`, `--dump-scene auto`, `--render auto` (and `--regen-scene auto`),
+`--std-out auto`, `--subgraph-out auto`. In code,
 use `wd_netlist.paths.work_path/out_path/work_dir/out_dir`. Both folders are
 git-ignored (`*.work/`, `*.out/`).
+
+## Standard-format export
+
+`--std` writes interchange files under `<stem>.out/standard/` (or `--std-out PATH`).
+Formats (comma-separated or `all`):
+
+| Format | File | Notes |
+|--------|------|-------|
+| `wirelist` | `netlist.csv` | from-to wire list with net/wire/signal |
+| `jsongraph` | `netlist.jsongraph.json` | pin nodes + net edges |
+| `graphml` | `netlist.graphml` | GraphML graph |
+| `dot` | `netlist.dot` | Graphviz DOT (component-level graph) |
+| `spice` | `netlist.cir` | connectivity only (0Ω resistors; not simulable) |
+| `kicad` | `netlist.kicad_net` | KiCad S-expression netlist subset |
+| `edif` | `netlist.edif` | EDIF 2 0 0 minimal netlist |
+| `kbl` | `netlist.kbl.xml` | prostep iViP KBL subset |
+| `vec` | `netlist.vec.xml` | prostep iViP VEC subset |
+
+Exports **all labeled nets** (not only connector-resolved connections). Nets
+without identified connectors get pseudo-terminals (`N<netid>.<pin>`). Library:
+
+```python
+from wd_netlist.standard import build_standard_netlist, to_wirelist_csv
+
+std = build_standard_netlist(netlist, words, segments=segments)
+csv_text = to_wirelist_csv(std)
+```
+
+## Component neighborhood subgraph
+
+`--subgraph REF` extracts the sub-circuit of components linked to `REF` within
+`--hops N` component-to-component steps (BFS on the standard netlist IR). Writes
+`graphml`, `jsongraph`, `wirelist`, `dot`, and a PNG graph to
+`<stem>.out/subgraph/<REF>/` when `--subgraph-out auto`. Library:
+
+```python
+from wd_netlist import neighborhood, layout_positions
+from wd_netlist.standard import build_standard_netlist
+from wd_netlist.extract import render_subgraph
+
+std = build_standard_netlist(netlist, words, segments=segments)
+sub, hop_dist = neighborhood(std, "X16", hops=2)
+render_subgraph(layout_positions(sub), sub, "x16.png",
+                hop_by_ref=hop_dist, start_ref="X16")
+```
 
 ## Conventions
 

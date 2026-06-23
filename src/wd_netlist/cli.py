@@ -91,6 +91,22 @@ def _build_parser() -> argparse.ArgumentParser:
                         help="Merge a vision resolution map {connector:{pin:signal}} "
                              "into the netlist and write the semantic netlist "
                              "(named, signal-annotated edges) to --export / stdout")
+    parser.add_argument("--std", metavar="FORMATS",
+                        help="Export to standard format(s): comma-separated list "
+                             "(wirelist,graphml,jsongraph,spice,kicad,edif,kbl,vec) "
+                             "or 'all'. Writes under --std-out.")
+    parser.add_argument("--std-out", metavar="PATH",
+                        help="Output directory for --std exports; use 'auto' for "
+                             "<stem>.out/standard/")
+    parser.add_argument("--subgraph", metavar="REF",
+                        help="Export the component neighborhood subgraph around "
+                             "connector/component REF")
+    parser.add_argument("--hops", type=int, default=1,
+                        help="Max component-to-component hops for --subgraph "
+                             "(default 1)")
+    parser.add_argument("--subgraph-out", metavar="PATH",
+                        help="Output directory for --subgraph; use 'auto' for "
+                             "<stem>.out/subgraph/<REF>/")
     return parser
 
 
@@ -122,6 +138,8 @@ def main(argv: list[str] | None = None) -> int:
         args.export = paths.out_path(args.pdf, "netlist-normalized.json")
     if args.vision_bundle == "auto":
         args.vision_bundle = paths.out_path(args.pdf, "vision")
+    if args.std_out == "auto":
+        args.std_out = paths.out_path(args.pdf, "standard")
 
     if args.roundtrip:
         try:
@@ -284,6 +302,71 @@ def main(argv: list[str] | None = None) -> int:
               f"{len(netlist.labeled_nets())} labeled nodes, {st['nets']} nets, "
               f"{len(payload.get('terminals', []))} terminals, "
               f"{len(payload.get('connections', []))} connections")
+
+    if args.std:
+        from .standard import (build_standard_netlist, parse_std_formats,
+                               write_standard_exports)
+        try:
+            formats = parse_std_formats(args.std)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        if not args.std_out:
+            print("--std requires --std-out PATH (or auto)", file=sys.stderr)
+            return 2
+        std = build_standard_netlist(
+            netlist, words, label_tol=args.label_tol,
+            segments=segments, snap_tol=args.snap_tol, source=args.pdf)
+        written = write_standard_exports(std, args.std_out, formats)
+        fmts = ", ".join(f for f, _ in written)
+        print(f"Standard export -> {args.std_out} | {len(std.nets)} nets, "
+              f"{len(std.components)} components | {fmts}")
+        if args.export:
+            return 0
+
+    if args.subgraph:
+        import os
+        from .export import _safe_name
+        from .extract import render_subgraph
+        from .standard import build_standard_netlist, write_standard_exports
+        from .subgraph import layout_positions, neighborhood, to_dot
+
+        if not args.subgraph_out:
+            print("--subgraph requires --subgraph-out PATH (or auto)", file=sys.stderr)
+            return 2
+        out_dir = args.subgraph_out
+        if out_dir == "auto":
+            out_dir = paths.out_path(args.pdf, f"subgraph/{_safe_name(args.subgraph)}")
+
+        std = build_standard_netlist(
+            netlist, words, label_tol=args.label_tol,
+            segments=segments, snap_tol=args.snap_tol, source=args.pdf)
+        try:
+            sub_std, hops_map = neighborhood(std, args.subgraph, hops=args.hops)
+        except (KeyError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+
+        os.makedirs(out_dir, exist_ok=True)
+        written = write_standard_exports(
+            sub_std, out_dir, ["graphml", "jsongraph", "wirelist", "dot"])
+        dot_path = os.path.join(out_dir, "netlist.dot")
+        with open(dot_path, "w", encoding="utf-8") as fh:
+            fh.write(to_dot(sub_std, hop_by_ref=hops_map, start_ref=args.subgraph))
+
+        positions = layout_positions(sub_std)
+        img_path = os.path.join(out_dir, f"{_safe_name(args.subgraph)}.png")
+        w, h = render_subgraph(
+            positions, sub_std, img_path,
+            hop_by_ref=hops_map, start_ref=args.subgraph, dpi=args.render_dpi)
+
+        fmts = ", ".join(f for f, _ in written)
+        print(f"Subgraph {args.subgraph!r} (hops={args.hops}) -> {out_dir} | "
+              f"{len(sub_std.components)} components, {len(sub_std.nets)} nets | "
+              f"{fmts} + {os.path.basename(img_path)} [{w}x{h} px]")
+        return 0
+
+    if args.export or args.std:
         return 0
 
     labeled = [n for n in netlist.labeled_nets() if len(n.labels) >= args.min_labels]
